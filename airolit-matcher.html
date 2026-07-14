@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#07080a" />
+<title>Airolit · Terrain Matcher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Barlow:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<style>
+  :root{
+    --bg:#07080a;--line:rgba(228,235,237,0.9);--line-soft:rgba(228,235,237,0.3);
+    --ember:#ff5a1f;--logo:#c24a26;--panel:rgba(11,13,16,0.66);--panel-bd:rgba(228,235,237,0.12);
+    --text:#e8eaed;--muted:#79828b;--good:#4fd08a;--warn:#f2b84b;--crit:#ff4d4d;
+    --disp:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;--ui:"Barlow",system-ui,sans-serif;--brand:"Poppins",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--text);font-family:var(--ui);overflow:hidden}
+  .app{position:fixed;inset:0;display:grid;grid-template-columns:1fr 312px;grid-template-rows:auto 1fr;gap:1px;background:var(--panel-bd)}
+  header{grid-column:1/3;background:var(--bg);display:flex;align-items:center;gap:12px;padding:12px 18px}
+  .mark{width:30px;height:30px;background:var(--logo);border-radius:2px;display:grid;place-items:center;font-family:var(--brand);font-weight:700;font-size:21px;color:#fff}
+  .wm b{font-family:var(--brand);font-weight:700;font-size:18px}
+  .wm span{font-family:var(--disp);font-size:10px;letter-spacing:0.3em;color:var(--ember);text-transform:uppercase;display:block;margin-top:2px}
+  .cvstate{margin-left:auto;font-family:var(--disp);font-size:13px;letter-spacing:0.12em;text-transform:uppercase;color:var(--warn)}
+  .cvstate.ready{color:var(--good)}
+
+  .mapwrap{position:relative;background:#0a0d10;overflow:hidden;display:grid;place-items:center}
+  #lmap{position:absolute;inset:0;width:100%;height:100%;z-index:1;background:#0a0d10}
+  #mapCanvas,#overlay{position:absolute;max-width:100%;max-height:100%;z-index:2;display:none}
+  #mapCanvas.show,#overlay.show{display:block}
+  .leaflet-container{background:#0a0d10}
+  .maptools{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:8px;align-items:center;
+    background:var(--panel);border:1px solid var(--panel-bd);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:8px 10px}
+  .maptools .hintbar{font-family:var(--disp);font-size:12px;letter-spacing:0.1em;color:var(--muted);text-transform:uppercase}
+  .maptools .b{padding:8px 14px}
+
+  .side{background:var(--bg);padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+  .vid{position:relative;background:#000;border:1px solid var(--panel-bd)}
+  .vid video{display:block;width:100%;max-height:200px}
+  .vid .tag{position:absolute;top:6px;left:7px;font-family:var(--disp);font-size:10px;letter-spacing:0.18em;color:#fff;background:rgba(7,8,10,0.7);padding:1px 6px;text-transform:uppercase}
+
+  .uploads{display:flex;flex-direction:column;gap:8px}
+  label.u{font-family:var(--disp);font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);
+    border:1px dashed var(--panel-bd);padding:9px;text-align:center;cursor:pointer}
+  label.u:hover{border-color:var(--ember);color:var(--text)}
+  label.u.set{border-style:solid;color:var(--good);border-color:rgba(79,208,138,0.5)}
+  label.u input{display:none}
+
+  .stat{font-family:var(--disp);font-weight:600;font-size:20px;text-transform:uppercase;line-height:1}
+  .stat.lock{color:var(--good)}.stat.weak{color:var(--warn)}.stat.no{color:var(--crit)}
+  .conf .lab{display:flex;justify-content:space-between;font-size:10px;letter-spacing:0.16em;color:var(--muted);text-transform:uppercase;margin-bottom:5px}
+  .conf .lab b{font-family:var(--disp);font-size:15px;color:#fff}
+  .cbar{height:9px;background:rgba(228,235,237,0.14);border-radius:2px;overflow:hidden}
+  .cbar i{display:block;height:100%;width:0%;background:var(--good);transition:width .15s,background .15s}
+  .rows{border-top:1px solid rgba(228,235,237,0.08)}
+  .r{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(228,235,237,0.06)}
+  .r .k{font-size:10px;letter-spacing:0.16em;color:var(--muted);text-transform:uppercase}
+  .r .v{font-family:var(--disp);font-size:15px;font-variant-numeric:tabular-nums}
+  .field{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .field label{font-size:10px;letter-spacing:0.14em;color:var(--muted);text-transform:uppercase}
+  .field input[type=number]{width:78px;background:#0c0f13;border:1px solid var(--panel-bd);color:var(--text);font-family:var(--disp);padding:5px;font-size:14px}
+  .trow{display:flex;align-items:center;gap:8px}
+  .trow label{font-size:10px;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;width:88px;flex:none}
+  .trow input[type=range]{flex:1;accent-color:var(--ember);cursor:pointer}
+  .trow b{font-family:var(--disp);font-size:13px;width:44px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
+  .btns{display:flex;gap:7px}
+  button.b{flex:1;font-family:var(--disp);font-size:13px;letter-spacing:0.1em;text-transform:uppercase;background:transparent;border:1px solid var(--panel-bd);color:var(--text);padding:9px 0;cursor:pointer}
+  button.b:hover{border-color:var(--ember)} button.b:disabled{opacity:.4;cursor:default} button.b.on{background:var(--ember);color:#fff;border-color:var(--ember)}
+  .note{font-size:11px;color:var(--muted);line-height:1.45}
+  :focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <span class="mark">A</span>
+    <span class="wm"><b>Airolit</b><span>Terrain Matcher · ORB</span></span>
+    <span class="cvstate" id="cvstate">Loading OpenCV…</span>
+  </header>
+
+  <div class="mapwrap" id="mapwrap">
+    <div id="lmap"></div>
+    <canvas id="mapCanvas"></canvas>
+    <canvas id="overlay"></canvas>
+    <div class="maptools" id="chooseTools"><span class="hintbar">Pan/zoom to your area, then ↓</span><button class="b on" id="captureBtn">Use this area</button></div>
+    <div class="maptools" id="matchTools" style="display:none"><button class="b" id="rechooseBtn">Re-choose area</button></div>
+  </div>
+
+  <div class="side">
+    <div class="uploads">
+      <label class="u" id="vidLab">Down video (mp4)<input type="file" id="vidFile" accept="video/*" /></label>
+    </div>
+    <div class="vid"><video id="video" playsinline muted disablepictureinpicture></video><span class="tag">Down cam</span></div>
+
+    <div class="stat no" id="stat">No match</div>
+    <div class="conf">
+      <div class="lab"><span>Match confidence (inliers)</span><b><span id="confPct">0</span>%</b></div>
+      <div class="cbar"><i id="confFill"></i></div>
+    </div>
+    <div class="rows">
+      <div class="r"><span class="k">Inliers / matches</span><span class="v"><span id="inl">0</span> / <span id="mat">0</span></span></div>
+      <div class="r"><span class="k">Latitude</span><span class="v" id="lat">–</span></div>
+      <div class="r"><span class="k">Longitude</span><span class="v" id="lng">–</span></div>
+      <div class="r"><span class="k">Heading</span><span class="v"><span id="hdg">–</span>°</span></div>
+      <div class="r"><span class="k">Ground res</span><span class="v"><span id="gsd">–</span> m/px</span></div>
+      <div class="r"><span class="k">Match rate</span><span class="v"><span id="fps">0</span> /s</span></div>
+    </div>
+    <div class="trow"><label>Match ratio</label><input type="range" id="ratio" min="0.6" max="0.9" step="0.01" value="0.8"><b id="ratioV">0.80</b></div>
+    <div class="trow"><label>Frame feat.</label><input type="range" id="ffeat" min="1000" max="5000" step="250" value="3000"><b id="ffeatV">3000</b></div>
+    <div class="trow"><label>Map feat.</label><input type="range" id="mfeat" min="2000" max="12000" step="500" value="8000"><b id="mfeatV">8000</b></div>
+    <div class="trow"><label>Search radius</label><input type="range" id="srad" min="80" max="900" step="20" value="280"><b id="sradV">280</b></div>
+    <div class="btns">
+      <button class="b on" id="playBtn" disabled>Play</button>
+      <button class="b on" id="priorBtn">Prior</button>
+      <button class="b" id="trailBtn">Clear trail</button>
+    </div>
+    <div class="note">Position is georeferenced from the chosen satellite area, so it reports real lat/long — but only as good as the match. Works best when the map zoom is close to the footage's altitude; bland terrain (water, fields) won't match. Imagery © Esri.</div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// Keep the video inline — if it escapes to OS Picture-in-Picture the matcher reads blank frames
+(function noPiP(){
+  const v=$("video");
+  v.disablePictureInPicture = true;
+  v.addEventListener("enterpictureinpicture", ()=>{ try{ document.exitPictureInPicture(); }catch(e){} });
+})();
+const MAP_MAX = 2000, FRAME_MAX = 640, MIN_INLIERS = 12, PROC_MS = 260;
+let RATIO = 0.8, FRAME_FEAT = 3000, MAP_FEAT = 8000;
+
+let cvReady=false, mapData=null, videoReady=false, playing=false;
+let busy=false, lastProc=0, lastT=0, fpsEMA=0;
+const trail=[];
+let usePrior=true, searchR=280, prior=null, lostCount=0, geo=null, lmap=null;
+
+/* ── OpenCV.js readiness (poll — robust across builds) ── */
+(function loadCv(){
+  const s=document.createElement("script");
+  s.async=true; s.src="https://docs.opencv.org/4.x/opencv.js";
+  s.onerror=()=>{ $("cvstate").textContent="OpenCV failed to load"; };
+  document.body.appendChild(s);
+  const t=setInterval(()=>{
+    if(window.cv && cv.Mat && typeof cv.ORB==="function"){
+      clearInterval(t); cvReady=true;
+      $("cvstate").textContent="OpenCV ready"; $("cvstate").classList.add("ready");
+      maybeEnable();
+    }
+  },80);
+})();
+
+/* ── Helpers ── */
+function fitCanvas(img,maxDim){
+  const s=Math.min(1, maxDim/Math.max(img.width||img.videoWidth, img.height||img.videoHeight));
+  const c=document.createElement("canvas");
+  c.width=Math.round((img.width||img.videoWidth)*s);
+  c.height=Math.round((img.height||img.videoHeight)*s);
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return c;
+}
+function maybeEnable(){ $("playBtn").disabled = !(cvReady && videoReady); }
+
+/* CLAHE local contrast (falls back to global equalisation) — makes features pop */
+function enhance(gray){
+  try{ const c=new cv.CLAHE(2.0,new cv.Size(8,8)); c.apply(gray,gray); c.delete(); }
+  catch(e){ try{ cv.equalizeHist(gray,gray); }catch(_){} }
+}
+
+/* ── Load reference map → compute ORB once ── */
+/* ── Satellite area chooser (Esri World Imagery, CORS-enabled) ── */
+lmap = L.map('lmap', { zoomSnap:1, zoomDelta:1 }).setView([57.5719,12.0958], 14); // Lindome
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  { maxZoom:19, crossOrigin:'anonymous', attribution:'Imagery © Esri' }).addTo(lmap);
+setTimeout(()=>lmap.invalidateSize(), 120);
+
+async function captureArea(){
+  if(!cvReady){ alert("OpenCV still loading — wait for ‘OpenCV ready’."); return; }
+  const z=lmap.getZoom(), b=lmap.getBounds();
+  const tl=lmap.project(b.getNorthWest(), z), br=lmap.project(b.getSouthEast(), z);
+  const w=Math.round(br.x-tl.x), h=Math.round(br.y-tl.y);
+  const disp=$("mapCanvas"), ov=$("overlay");
+  disp.width=ov.width=w; disp.height=ov.height=h;
+  const ctx=disp.getContext("2d"); ctx.fillStyle="#0a0d10"; ctx.fillRect(0,0,w,h);
+  const x0=Math.floor(tl.x/256), x1=Math.floor(br.x/256), y0=Math.floor(tl.y/256), y1=Math.floor(br.y/256);
+  const jobs=[];
+  for(let tx=x0;tx<=x1;tx++) for(let ty=y0;ty<=y1;ty++){
+    jobs.push(new Promise(res=>{
+      const im=new Image(); im.crossOrigin="anonymous";
+      im.onload=()=>{ try{ ctx.drawImage(im, Math.round(tx*256-tl.x), Math.round(ty*256-tl.y)); }catch(e){} res(); };
+      im.onerror=()=>res();
+      im.src=`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`;
+    }));
+  }
+  $("captureBtn").textContent="Capturing…"; $("captureBtn").disabled=true;
+  await Promise.all(jobs);
+  $("captureBtn").textContent="Use this area"; $("captureBtn").disabled=false;
+  geo={ z, ox:tl.x, oy:tl.y };
+  try{ buildMapFeatures(disp); }
+  catch(e){ alert("Couldn’t read the map pixels (tile CORS). Try a different area or zoom."); return; }
+  disp.classList.add("show"); ov.classList.add("show");
+  $("lmap").style.zIndex=0; $("chooseTools").style.display="none"; $("matchTools").style.display="flex";
+}
+function rechoose(){
+  $("mapCanvas").classList.remove("show"); $("overlay").classList.remove("show");
+  $("lmap").style.zIndex=1; $("chooseTools").style.display="flex"; $("matchTools").style.display="none";
+  geo=null; prior=null; setTimeout(()=>lmap.invalidateSize(), 60);
+}
+$("captureBtn").addEventListener("click", captureArea);
+$("rechooseBtn").addEventListener("click", rechoose);
+function buildMapFeatures(canvas){
+  if(mapData){ mapData.gray.delete(); mapData.kp.delete(); mapData.desc.delete(); }
+  const src=cv.imread(canvas), gray=new cv.Mat();
+  cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
+  enhance(gray);
+  const orb=new cv.ORB(MAP_FEAT), kp=new cv.KeyPointVector(), desc=new cv.Mat(), mask=new cv.Mat();
+  orb.detectAndCompute(gray,mask,kp,desc);
+  src.delete(); mask.delete(); orb.delete();
+  const N=kp.size(), pts=new Float32Array(N*2);
+  for(let i=0;i<N;i++){ const p=kp.get(i).pt; pts[i*2]=p.x; pts[i*2+1]=p.y; }
+  mapData={gray,kp,desc,pts,N,w:canvas.width,h:canvas.height};
+  prior=null; lostCount=0;
+}
+
+/* Rolling prior: when locked, only match against map features near the last fix */
+function selectCandidates(){
+  if(!usePrior || !prior)
+    return {desc:mapData.desc, pt:i=>({x:mapData.pts[i*2],y:mapData.pts[i*2+1]}), temp:false};
+  const R=searchR, x0=prior.cx-R,x1=prior.cx+R,y0=prior.cy-R,y1=prior.cy+R, sel=[];
+  for(let i=0;i<mapData.N;i++){ const x=mapData.pts[i*2],y=mapData.pts[i*2+1];
+    if(x>=x0&&x<=x1&&y>=y0&&y<=y1) sel.push(i); }
+  if(sel.length<60)
+    return {desc:mapData.desc, pt:i=>({x:mapData.pts[i*2],y:mapData.pts[i*2+1]}), temp:false};
+  const k=sel.length, buf=new Uint8Array(k*32), pxy=new Float32Array(k*2), md=mapData.desc.data;
+  for(let j=0;j<k;j++){ const i=sel[j]; buf.set(md.subarray(i*32,i*32+32),j*32);
+    pxy[j*2]=mapData.pts[i*2]; pxy[j*2+1]=mapData.pts[i*2+1]; }
+  const desc=cv.matFromArray(k,32,cv.CV_8U,Array.from(buf));
+  return {desc, pt:j=>({x:pxy[j*2],y:pxy[j*2+1]}), temp:true};
+}
+
+/* ── Load video ── */
+$("vidFile").addEventListener("change", e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const v=$("video"); v.src=URL.createObjectURL(f);
+  v.onloadeddata=()=>{ videoReady=true; $("vidLab").classList.add("set"); maybeEnable(); };
+  v.loop=true;
+});
+$("playBtn").addEventListener("click", ()=>{
+  const v=$("video"); playing=!playing;
+  $("playBtn").classList.toggle("on",playing); $("playBtn").textContent=playing?"Pause":"Play";
+  if(playing){ v.play(); requestAnimationFrame(loop); } else v.pause();
+});
+$("trailBtn").addEventListener("click", ()=>{ trail.length=0; });
+
+// live tuning
+$("ratio").addEventListener("input", ()=>{ RATIO=+$("ratio").value; $("ratioV").textContent=RATIO.toFixed(2); });
+$("ffeat").addEventListener("input", ()=>{ FRAME_FEAT=+$("ffeat").value; $("ffeatV").textContent=FRAME_FEAT; });
+$("mfeat").addEventListener("input", ()=>{ MAP_FEAT=+$("mfeat").value; $("mfeatV").textContent=MAP_FEAT; });
+$("mfeat").addEventListener("change", ()=>{ if(mapData && cvReady) buildMapFeatures($("mapCanvas")); });
+$("priorBtn").addEventListener("click", ()=>{ usePrior=!usePrior; $("priorBtn").classList.toggle("on",usePrior); if(!usePrior) prior=null; });
+$("srad").addEventListener("input", ()=>{ searchR=+$("srad").value; $("sradV").textContent=searchR; });
+
+/* ── Per-frame matching ── */
+function matchFrame(){
+  if(!mapData) return null;
+  const v=$("video");
+  if(v.readyState<2) return null;
+  const fc=fitCanvas(v,FRAME_MAX);
+  let result=null, fSrc,fGray,orb,kp,desc,mask,bf,matches,srcM,dstM,H,inMask,cornSrc,cornDst,cenSrc,cenDst,cand;
+  try{
+    fSrc=cv.imread(fc); fGray=new cv.Mat(); cv.cvtColor(fSrc,fGray,cv.COLOR_RGBA2GRAY);
+    enhance(fGray);
+    orb=new cv.ORB(FRAME_FEAT); kp=new cv.KeyPointVector(); desc=new cv.Mat(); mask=new cv.Mat();
+    orb.detectAndCompute(fGray,mask,kp,desc);
+    if(desc.rows>=8 && mapData.desc.rows>=8){
+      cand=selectCandidates();
+      bf=new cv.BFMatcher(cv.NORM_HAMMING,false);
+      matches=new cv.DMatchVectorVector();
+      bf.knnMatch(desc, cand.desc, matches, 2);
+      const sp=[], dp=[];
+      for(let i=0;i<matches.size();i++){
+        const mm=matches.get(i);
+        if(mm.size()<2) continue;
+        const a=mm.get(0), b=mm.get(1);
+        if(a.distance < RATIO*b.distance){
+          const f=kp.get(a.queryIdx).pt, m=cand.pt(a.trainIdx);
+          sp.push(f.x,f.y); dp.push(m.x,m.y);
+        }
+      }
+      const nMatches=sp.length/2;
+      if(nMatches>=MIN_INLIERS){
+        srcM=cv.matFromArray(nMatches,1,cv.CV_32FC2,sp);
+        dstM=cv.matFromArray(nMatches,1,cv.CV_32FC2,dp);
+        inMask=new cv.Mat();
+        H=cv.findHomography(srcM,dstM,cv.RANSAC,5,inMask);
+        const inliers=cv.countNonZero(inMask);
+        if(!H.empty() && inliers>=MIN_INLIERS){
+          const fw=fc.width, fh=fc.height;
+          cornSrc=cv.matFromArray(4,1,cv.CV_32FC2,[0,0, fw,0, fw,fh, 0,fh]);
+          cornDst=new cv.Mat(); cv.perspectiveTransform(cornSrc,cornDst,H);
+          cenSrc=cv.matFromArray(1,1,cv.CV_32FC2,[fw/2,fh/2]);
+          cenDst=new cv.Mat(); cv.perspectiveTransform(cenSrc,cenDst,H);
+          const quad=[]; for(let i=0;i<4;i++) quad.push([cornDst.data32F[i*2],cornDst.data32F[i*2+1]]);
+          const heading=(Math.atan2(H.doubleAt(1,0),H.doubleAt(0,0))*180/Math.PI+360)%360;
+          result={cx:cenDst.data32F[0],cy:cenDst.data32F[1],quad,heading,inliers,matches:nMatches};
+        }
+      }
+    }
+  }catch(err){ /* skip bad frame */ }
+  finally{
+    [fSrc,fGray,kp,desc,mask,matches,srcM,dstM,H,inMask,cornSrc,cornDst,cenSrc,cenDst]
+      .forEach(m=>{ try{ m&&m.delete&&m.delete(); }catch(e){} });
+    try{ orb&&orb.delete(); }catch(e){} try{ bf&&bf.delete(); }catch(e){}
+    try{ cand&&cand.temp&&cand.desc.delete(); }catch(e){}
+  }
+  return result;
+}
+
+/* ── Render ── */
+function render(r){
+  const ov=$("overlay"), ctx=ov.getContext("2d");
+  ctx.clearRect(0,0,ov.width,ov.height);
+  if(usePrior && prior){ ctx.strokeStyle="rgba(126,150,160,0.5)"; ctx.setLineDash([6,6]); ctx.lineWidth=1.5;
+    ctx.strokeRect(prior.cx-searchR,prior.cy-searchR,searchR*2,searchR*2); ctx.setLineDash([]); }
+  const stat=$("stat"), cf=$("confFill");
+  if(r){
+    const conf=Math.max(0,Math.min(1,r.inliers/60));
+    const pct=Math.round(conf*100);
+    $("confPct").textContent=pct;
+    const col=conf>0.5?"var(--good)":conf>0.25?"var(--warn)":"var(--crit)";
+    cf.style.width=pct+"%"; cf.style.background=col;
+    if(conf>0.5){ stat.textContent="Locked"; stat.className="stat lock"; }
+    else { stat.textContent="Weak match"; stat.className="stat weak"; }
+    $("inl").textContent=r.inliers; $("mat").textContent=r.matches;
+    $("hdg").textContent=String(Math.round(r.heading)).padStart(3,"0");
+    if(geo && lmap){
+      const ll=lmap.unproject(L.point(geo.ox+r.cx, geo.oy+r.cy), geo.z);
+      $("lat").textContent=ll.lat.toFixed(5); $("lng").textContent=ll.lng.toFixed(5);
+      $("gsd").textContent=(156543.03*Math.cos(ll.lat*Math.PI/180)/Math.pow(2,geo.z)).toFixed(2);
+    }
+    trail.push([r.cx,r.cy]); if(trail.length>300) trail.shift();
+    // trail
+    if(trail.length>1){ ctx.strokeStyle="rgba(255,90,31,0.5)"; ctx.lineWidth=2; ctx.beginPath();
+      ctx.moveTo(trail[0][0],trail[0][1]); for(const p of trail) ctx.lineTo(p[0],p[1]); ctx.stroke(); }
+    // footprint quad
+    ctx.strokeStyle=col.includes("good")?"rgba(79,208,138,0.95)":"rgba(242,184,75,0.95)"; ctx.lineWidth=2.5;
+    ctx.beginPath(); ctx.moveTo(r.quad[0][0],r.quad[0][1]);
+    for(let i=1;i<4;i++) ctx.lineTo(r.quad[i][0],r.quad[i][1]); ctx.closePath(); ctx.stroke();
+    // centre marker
+    ctx.fillStyle="#ff5a1f"; ctx.strokeStyle="#fff"; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(r.cx,r.cy,5,0,7); ctx.fill(); ctx.stroke();
+  } else {
+    stat.textContent="No match"; stat.className="stat no";
+    cf.style.width="0%"; $("confPct").textContent=0; $("inl").textContent=0; $("mat").textContent=0;
+    $("hdg").textContent="–"; $("lat").textContent="–"; $("lng").textContent="–"; $("gsd").textContent="–";
+  }
+}
+
+/* ── Loop (throttled; matching is heavy) ── */
+function loop(now){
+  if(!playing) return;
+  if(!busy && now-lastProc>PROC_MS){
+    busy=true; lastProc=now;
+    const r=matchFrame();
+    if(r){ prior={cx:r.cx,cy:r.cy}; lostCount=0; }
+    else if(++lostCount>5){ prior=null; }
+    render(r);
+    const dt=(now-lastT)/1000; lastT=now;
+    if(dt>0){ fpsEMA+=((1/dt)-fpsEMA)*0.3; $("fps").textContent=fpsEMA.toFixed(1); }
+    busy=false;
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
